@@ -1,63 +1,91 @@
 import javafx.scene.Scene;
 import javafx.scene.control.*;
 import javafx.scene.layout.GridPane;
-import javafx.stage.Modality;
+import javafx.scene.layout.HBox;
 import javafx.stage.Stage;
-import java.time.LocalDate;
+
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 
 public class TaskDialog extends Stage {
-    //deneme
     private boolean saved = false;
-    private Task task;
     private TextField titleField;
     private TextField descriptionField;
     private DatePicker datePicker;
-    private TextField timeField; // HH:mm formatında
+    private ComboBox<Integer> hourBox;
+    private ComboBox<Integer> minuteBox;
     private ComboBox<String> repeatCombo;
-    private TextField categoryField;
+    private ComboBox<String> categoryBox;
 
     public TaskDialog(Task task) {
-        this.task = task == null ? new Task() : task;
-
+        
         titleField = new TextField();
         descriptionField = new TextField();
         datePicker = new DatePicker();
-        timeField = new TextField();
+
+        hourBox = new ComboBox<>();
+        minuteBox = new ComboBox<>();
+        for (int i = 0; i < 24; i++) hourBox.getItems().add(i);
+        for (int i = 0; i < 60; i++) minuteBox.getItems().add(i);
+
         repeatCombo = new ComboBox<>();
-        categoryField = new TextField();
+        repeatCombo.getItems().addAll("Yok", "Günlük", "Haftalık", "Aylık");
+        repeatCombo.setValue("Yok");
 
-        // ComboBox içeriği
-        repeatCombo.getItems().addAll("", "Günlük", "Haftalık", "Aylık");
+        repeatCombo.valueProperty().addListener((obs, oldVal, newVal) -> {
+        if (!"Yok".equals(newVal)) {
+                if (hourBox.getValue() == null || minuteBox.getValue() == null) {
+                    hourBox.requestFocus();
+                }
+            }
+        });
+        
+        categoryBox = new ComboBox<>();
+        categoryBox.getItems().addAll("İş", "Kişisel", "Alışveriş", "Okul", "Diğer");
+        categoryBox.setValue("Diğer");
+        categoryBox.setEditable(true);
+        categoryBox.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
+            categoryBox.setEditable("Diğer".equals(newVal));
+            if (!"Diğer".equals(newVal)) {
+                categoryBox.getEditor().setText(newVal); // diğerlerini sabitle
+            }   
+        });
 
-        // Eski verileri doldur
         if (task != null) {
             titleField.setText(task.getTitle());
             descriptionField.setText(task.getDescription());
             if (task.getReminderTime() != null) {
                 datePicker.setValue(task.getReminderTime().toLocalDate());
-                timeField.setText(task.getReminderTime().toLocalTime().toString());
+                hourBox.setValue(task.getReminderTime().getHour());
+                minuteBox.setValue(task.getReminderTime().getMinute());
             }
-            repeatCombo.setValue(task.getRepeatInterval() != null ? task.getRepeatInterval() : "");
-            categoryField.setText(task.getCategory());
+            repeatCombo.setValue(task.getRepeatInterval() != null ? task.getRepeatInterval() : "Yok");
+            categoryBox.setValue(task.getCategory() != null ? task.getCategory() : "Diğer");
         }
 
-        // UI
         Button saveButton = new Button("Save");
         Button cancelButton = new Button("Cancel");
 
         saveButton.setOnAction(e -> {
+            boolean repeat = getRepeatInterval() != null && !getRepeatInterval().equals("Yok");
+            Integer hour = hourBox.getValue();
+            Integer minute = minuteBox.getValue();
+            boolean hasTime = hour != null && minute != null;
+            boolean hasDate = datePicker.getValue() != null;
+
+            if (repeat && (!hasTime || !hasDate)) {
+                Alert alert = new Alert(Alert.AlertType.WARNING);
+                alert.setTitle("Eksik Bilgi");
+                alert.setHeaderText(null);
+                alert.setContentText("Tekrarlayan görevler için tarih ve saat bilgisi zorunludur.");
+                alert.showAndWait();
+                return;
+            }
+
             saved = true;
             close();
         });
 
-        cancelButton.setOnAction(e -> {
-            saved = false;
-            close();
-        });
-
-        // Layout
         GridPane grid = new GridPane();
         grid.setVgap(8);
         grid.setHgap(10);
@@ -72,47 +100,52 @@ public class TaskDialog extends Stage {
         grid.add(new Label("Reminder Date:"), 0, 2);
         grid.add(datePicker, 1, 2);
 
-        grid.add(new Label("Reminder Time (HH:mm):"), 0, 3);
-        grid.add(timeField, 1, 3);
+        grid.add(new Label("Reminder Time:"), 0, 3);
+        HBox timeBox = new HBox(5, hourBox, new Label(":"), minuteBox);
+        grid.add(timeBox, 1, 3);
 
         grid.add(new Label("Repeat Interval:"), 0, 4);
         grid.add(repeatCombo, 1, 4);
 
         grid.add(new Label("Category:"), 0, 5);
-        grid.add(categoryField, 1, 5);
+        grid.add(categoryBox, 1, 5);
 
         grid.add(saveButton, 0, 6);
         grid.add(cancelButton, 1, 6);
 
         setScene(new Scene(grid));
-        initModality(Modality.APPLICATION_MODAL);
         setTitle(task == null ? "Add Task" : "Edit Task");
     }
-
-    
 
     public boolean isSaved() {
         return saved;
     }
 
-    public String getTitleText() {
+    public String getTitleInput() {
         return titleField.getText();
     }
 
-    public String getDescription() {
+    public String getDescriptionInput() {
         return descriptionField.getText();
     }
 
     public LocalDateTime getReminderTime() {
-        if (datePicker.getValue() == null || timeField.getText().isBlank()) {
-            return null;
+        if (datePicker.getValue() == null) return null;
+
+        Integer hour = hourBox.getValue();
+        Integer minute = minuteBox.getValue();
+
+        boolean repeat = getRepeatInterval() != null && !getRepeatInterval().equals("Yok");
+
+        if (repeat && (hour == null || minute == null)) {
+            throw new IllegalArgumentException("Tekrarlayan görevler için saat zorunludur.");
         }
-        try {
-            LocalTime time = LocalTime.parse(timeField.getText());
-            return LocalDateTime.of(datePicker.getValue(), time);
-        } catch (Exception e) {
-            return null;
+
+        if (hour != null && minute != null) {
+            return datePicker.getValue().atTime(LocalTime.of(hour, minute));
         }
+
+        return datePicker.getValue().atStartOfDay();
     }
 
     public String getRepeatInterval() {
@@ -120,13 +153,6 @@ public class TaskDialog extends Stage {
     }
 
     public String getCategory() {
-        return categoryField.getText();
-    }
-    public String getTitleInput() {
-        return titleField.getText();
-    }
-    
-    public String getDescriptionInput() {
-        return descriptionField.getText();
+        return categoryBox.getEditor().getText(); // editable alanı destekler
     }
 }

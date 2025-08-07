@@ -1,5 +1,3 @@
-// Tamamen düzenlenmiş JavaFX kodu:
-
 import javafx.application.Application;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
@@ -10,7 +8,6 @@ import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.VBox;
-import javafx.stage.Modality;
 import javafx.stage.Stage;
 
 import java.time.LocalDateTime;
@@ -24,6 +21,7 @@ public class Main extends Application {
     private ListView<Task> listView;
     private ComboBox<String> filterBox;
     private TextField searchField;
+    private static ComboBox<String> categoryFilterBox;
 
     @Override
     public void start(Stage primaryStage) {
@@ -31,11 +29,7 @@ public class Main extends Application {
         String basePath = System.getProperty("user.dir") + "/icons/";
         primaryStage.getIcons().add(new Image("file:" + basePath + "app.png"));
 
-        ComboBox<String> categoryBox = new ComboBox<>();
-        categoryBox.setEditable(true);  // Kullanıcının kendi kategori yazabilmesi için
-        categoryBox.getItems().addAll("İş", "Kişisel", "Alışveriş", "Okul", "Diğer");
-        categoryBox.setValue("Diğer");
-
+        // Menü bar
         MenuBar menuBar = new MenuBar();
         Menu fileMenu = new Menu("File");
         MenuItem exitItem = new MenuItem("Exit");
@@ -48,15 +42,28 @@ public class Main extends Application {
         helpMenu.getItems().add(aboutItem);
         menuBar.getMenus().addAll(fileMenu, helpMenu);
 
-        searchField = new TextField();
-        searchField.setPromptText("Ara...");
-        searchField.textProperty().addListener((obs, oldVal, newVal) -> updateTaskList());
-
+        // Filtre kutuları
         filterBox = new ComboBox<>();
         filterBox.getItems().addAll("Tüm Görevler", "Tamamlananlar", "Tamamlanmamışlar");
         filterBox.setValue("Tüm Görevler");
         filterBox.setOnAction(e -> updateTaskList());
 
+        categoryFilterBox = new ComboBox<>();
+        categoryFilterBox.getItems().addAll("Tüm Kategoriler", "İş", "Kişisel", "Alışveriş", "Okul", "Diğer","Özel");
+        categoryFilterBox.setValue("Tüm Kategoriler");
+        categoryFilterBox.setEditable(false);
+        categoryFilterBox.setOnAction(e -> {
+            String selected = categoryFilterBox.getValue();
+            // Eğer kullanıcı "Özel" seçtiyse editable yap
+            categoryFilterBox.setEditable("Özel".equals(selected));
+            updateTaskList();
+        });
+
+        searchField = new TextField();
+        searchField.setPromptText("Ara...");
+        searchField.textProperty().addListener((obs, oldVal, newVal) -> updateTaskList());
+
+        // Liste görünümü
         listView = new ListView<>(taskList);
         listView.setCellFactory(lv -> new ListCell<>() {
             @Override
@@ -93,6 +100,7 @@ public class Main extends Application {
             }
         });
 
+        // Girdi alanları
         TextField input = new TextField();
         input.setPromptText("Yeni görev girin...");
 
@@ -110,11 +118,29 @@ public class Main extends Application {
         recurrenceBox.getItems().addAll("Yok", "Günlük", "Haftalık", "Aylık");
         recurrenceBox.setValue("Yok");
 
+        ComboBox<String> categoryBox = new ComboBox<>();
+        categoryBox.getItems().addAll("İş", "Kişisel", "Alışveriş", "Okul", "Diğer");
+        categoryBox.setValue("Diğer");
+        categoryBox.setEditable(true);
+        categoryBox.getSelectionModel().selectedItemProperty().addListener((obs, oldVal, newVal) -> {
+            categoryBox.setEditable("Diğer".equals(newVal));
+            if (!"Diğer".equals(newVal)) {
+                categoryBox.getEditor().setText(newVal);
+            }
+        });
+        categoryBox.getEditor().setOnKeyTyped(event -> {
+            if (!"Diğer".equals(categoryBox.getValue())) {
+                event.consume();
+            }
+        });
+
+        // Butonlar
         Button addBtn = new Button("Ekle", new ImageView(new Image("file:" + basePath + "add.png", 16, 16, true, true)));
         Button deleteBtn = new Button("Sil", new ImageView(new Image("file:" + basePath + "delete.png", 16, 16, true, true)));
         Button toggleBtn = new Button("Toggle", new ImageView(new Image("file:" + basePath + "toggle.png", 16, 16, true, true)));
         Button editBtn = new Button("Düzenle", new ImageView(new Image("file:" + basePath + "edit.png", 16, 16, true, true)));
 
+        // Buton işlevleri
         addBtn.setOnAction(e -> {
             String desc = input.getText().trim();
             String recurrence = recurrenceBox.getValue();
@@ -129,8 +155,8 @@ public class Main extends Application {
                 boolean hasHour = hour != null && minute != null;
                 boolean hasDate = datePicker.getValue() != null;
 
-                if (isRecurring && !hasHour) {
-                    showAlert("Eksik Bilgi", "Tekrarlayan görevler için saat bilgisi zorunludur.");
+                if (isRecurring && (!hasHour || !hasDate)) {
+                    showAlert("Eksik Bilgi", "Tekrarlayan görevler için tarih ve saat bilgisi zorunludur.");
                     return;
                 }
 
@@ -178,12 +204,13 @@ public class Main extends Application {
             }
         });
 
+        // Düzen - Arayüz birleşimi
         HBox reminderControls = new HBox(10, datePicker, hourBox, minuteBox, recurrenceBox, categoryBox);
         HBox inputRow = new HBox(10, input, addBtn);
         HBox buttons = new HBox(10, deleteBtn, toggleBtn, editBtn);
         VBox controlBox = new VBox(10, reminderControls, inputRow, buttons);
 
-        VBox root = new VBox(10, menuBar, filterBox, searchField, listView, controlBox);
+        VBox root = new VBox(10, menuBar, filterBox, categoryFilterBox, searchField, listView, controlBox);
         root.setPadding(new Insets(10));
 
         Scene scene = new Scene(root, 520, 600);
@@ -200,20 +227,27 @@ public class Main extends Application {
         String search = searchField.getText();
         List<Task> filtered = db.getFilteredTasks(filter, search);
         taskList.setAll(filtered);
+        listView.getSelectionModel().clearSelection();
     }
 
     private void openEditDialog(Task task) {
         TaskDialog dialog = new TaskDialog(task);
         dialog.showAndWait();
+
         if (dialog.isSaved()) {
             String title = dialog.getTitleInput();
             String description = dialog.getDescriptionInput();
-            String desc = dialog.getDescription();
-            LocalDateTime reminder = dialog.getReminderTime();
+            LocalDateTime reminder;
+            try {
+                reminder = dialog.getReminderTime();
+            } catch (IllegalArgumentException ex) {
+                showAlert("Eksik Bilgi", ex.getMessage());
+                return;
+            }
             String repeat = dialog.getRepeatInterval();
             String category = dialog.getCategory();
 
-            db.updateTask(task.getId(), title, desc, reminder, repeat, category);
+            db.updateTask(task.getId(), title, description, reminder, repeat, category);
             updateTaskList();
         }
     }
@@ -224,5 +258,15 @@ public class Main extends Application {
         alert.setHeaderText(null);
         alert.setContentText(message);
         alert.showAndWait();
+    }
+
+   public static String getCategoryFilter() {
+    if (categoryFilterBox == null) return null;
+
+    String selected = categoryFilterBox.getValue();
+    if ("Özel".equals(selected)) {
+        return categoryFilterBox.getEditor().getText(); // kullanıcının yazdığı metni al
+        }
+        return selected;
     }
 }

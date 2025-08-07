@@ -5,20 +5,38 @@ import java.util.Timer;
 import java.util.TimerTask;
 
 public class ReminderChecker {
-    private Timer timer = new Timer(true);
-    private TaskDatabase db = new TaskDatabase();
+    private final Timer timer = new Timer(true);
+    private final TaskDatabase db = new TaskDatabase();
 
     public void start() {
         timer.scheduleAtFixedRate(new TimerTask() {
             @Override
             public void run() {
                 LocalDateTime now = LocalDateTime.now();
-                for (Task task : db.getAllTasks()) {
-                    if (task.getReminderTime() != null &&
-                        !task.isCompleted() &&
-                        task.getReminderTime().isBefore(now.plusSeconds(1)) &&
-                        task.getReminderTime().isAfter(now.minusSeconds(30))) {
 
+                for (Task task : db.getAllTasks()) {
+                    if (task.getReminderTime() == null || task.isCompleted()) continue;
+
+                    LocalDateTime reminder = task.getReminderTime();
+                    String repeat = task.getRepeatInterval();
+
+                    // 🔁 Tekrarlayan görevler için ileri tarih hesapla
+                    if (repeat != null && !repeat.equals("Yok")) {
+                        while (reminder.isBefore(now.minusSeconds(30))) {
+                            reminder = switch (repeat) {
+                                case "Günlük" -> reminder.plusDays(1);
+                                case "Haftalık" -> reminder.plusWeeks(1);
+                                case "Aylık" -> reminder.plusMonths(1);
+                                default -> reminder;
+                            };
+                        }
+
+                        task.setReminderTime(reminder); // yeni tarihi güncelle
+                        db.updateTask(task);
+                    }
+
+                    // 🛎 Hatırlatma zamanı gelmişse göster
+                    if (reminder.isBefore(now.plusSeconds(1)) && reminder.isAfter(now.minusSeconds(30))) {
                         Platform.runLater(() -> {
                             Alert alert = new Alert(Alert.AlertType.INFORMATION);
                             alert.setTitle("Hatırlatma");
@@ -29,7 +47,7 @@ public class ReminderChecker {
                     }
                 }
             }
-        }, 0, 30_000); // 30 saniyede bir kontrol
+        }, 0, 30_000); // her 30 saniyede bir kontrol
     }
 
     public void stop() {
